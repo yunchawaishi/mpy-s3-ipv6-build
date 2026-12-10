@@ -1,0 +1,71 @@
+name: Build MicroPython ESP32-S3 (IPv6 SLAAC)
+
+# 手动触发：Actions 页面 → 右侧 "Run workflow"
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout this repo (contains patch.py)
+        uses: actions/checkout@v4
+
+      - name: Get MicroPython v1.29.0 source
+        run: |
+          git clone --depth 1 --branch v1.29.0 --recurse-submodules \
+            https://github.com/micropython/micropython.git micropython
+
+      - name: Apply IPv6 + SLAAC patch
+        run: python3 patch.py micropython
+
+      - name: Install ESP-IDF v5.5.2
+        run: |
+          git clone --depth 1 --branch v5.5.2 https://github.com/espressif/esp-idf.git "$HOME/esp-idf"
+          cd "$HOME/esp-idf"
+          git submodule update --init --recursive
+          ./install.sh esp32s3
+
+      - name: Build firmware
+        run: |
+          source "$HOME/esp-idf/export.sh"
+          cd "$GITHUB_WORKSPACE/micropython"
+          make -C mpy-cross
+          cd ports/esp32
+          make BOARD=ESP32_GENERIC_S3 BOARD_VARIANT=SPIRAM_OCT -j2
+          echo "===== built bins ====="
+          find build-ESP32_GENERIC_S3_SPIRAM_OCT -name "*.bin" -exec ls -lh {} \;
+
+      - name: Package firmware
+        run: |
+          set -e
+          BUILD="$GITHUB_WORKSPACE/micropython/ports/esp32/build-ESP32_GENERIC_S3_SPIRAM_OCT"
+          OUT="$GITHUB_WORKSPACE/firmware"
+          mkdir -p "$OUT"
+          cp "$BUILD/bootloader/bootloader.bin" "$OUT/bootloader.bin"
+          cp "$BUILD/partition_table/partition-table.bin" "$OUT/partition-table.bin"
+          cp "$BUILD/micropython.bin" "$OUT/micropython.bin"
+          python3 - <<'PYEOF'
+          import os
+          out = os.path.join(os.environ["GITHUB_WORKSPACE"], "firmware")
+          with open(os.path.join(out, "README.txt"), "w", encoding="utf-8") as f:
+              f.write(
+                  "MicroPython v1.29.0 - ESP32_GENERIC_S3 + SPIRAM_OCT\n"
+                  "PATCHED: IPv6 + SLAAC (CONFIG_LWIP_IPV6, IPV6_AUTOCONFIG, ND6,\n"
+                  "         esp_netif_create_ip6_linklocal)\n\n"
+                  "Flash addresses (esptool):\n"
+                  "  0x00000  bootloader.bin\n"
+                  "  0x08000  partition-table.bin\n"
+                  "  0x10000  micropython.bin\n\n"
+                  "Or Flash Download Tool: 0x0 / 0x8000 / 0x10000\n"
+              )
+          print("README.txt written")
+          PYEOF
+          ls -lh "$OUT"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: micropython-s3-ipv6-slaac
+          path: firmware/*
+          retention-days: 90
