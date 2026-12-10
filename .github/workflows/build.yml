@@ -34,12 +34,14 @@ jobs:
           cd ports/esp32
           make BOARD=ESP32_GENERIC_S3 BOARD_VARIANT=SPIRAM_OCT -j2
           echo "===== built bins ====="
-          find build-ESP32_GENERIC_S3_SPIRAM_OCT -name "*.bin" -exec ls -lh {} \;
+          BUILDDIR=$(ls -d build-ESP32_GENERIC_S3* | head -1)
+          echo "build dir: $BUILDDIR"
+          find "$BUILDDIR" -name "*.bin" -exec ls -lh {} \;
 
       - name: Package firmware
         run: |
           set -e
-          BUILD="$GITHUB_WORKSPACE/micropython/ports/esp32/build-ESP32_GENERIC_S3_SPIRAM_OCT"
+          BUILD=$(ls -d "$GITHUB_WORKSPACE/micropython/ports/esp32"/build-ESP32_GENERIC_S3* | head -1)
           OUT="$GITHUB_WORKSPACE/firmware"
           mkdir -p "$OUT"
           cp "$BUILD/bootloader/bootloader.bin" "$OUT/bootloader.bin"
